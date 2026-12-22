@@ -35,6 +35,9 @@ public:
     HGIMETAL_API
     uint64_t GetRawResource() const override;
 
+    HGIMETAL_API
+    uint64_t GetGPUResourceID() const override;
+
     /// Returns the handle to the Metal texture.
     HGIMETAL_API
     id<MTLTexture> GetTextureId() const;

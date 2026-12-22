@@ -450,8 +450,10 @@ HgiMetalGraphicsCmds::BindPipeline(HgiGraphicsPipelineHandle pipeline)
     
     _stepFunctions.Init(pipeline->GetDescriptor());
 
-    _CachedEncState.graphicsPipeline =
+    HgiMetalGraphicsPipeline* metalPipeline =
         static_cast<HgiMetalGraphicsPipeline*>(pipeline.Get());
+    _CachedEncState.graphicsPipeline =
+        metalPipeline && metalPipeline->IsValid() ? metalPipeline : nullptr;
     
     if (_CachedEncState.graphicsPipeline) {
         for (auto& encoder : _encoders) {
@@ -514,6 +516,9 @@ HgiMetalGraphicsCmds::Draw(
     uint32_t instanceCount,
     uint32_t baseInstance)
 {
+    if (!_CachedEncState.graphicsPipeline) {
+        return;
+    }
     _SyncArgumentBuffer();
 
     MTLPrimitiveType type=HgiMetalConversions::GetPrimitiveType(_primitiveType);
@@ -554,6 +559,9 @@ HgiMetalGraphicsCmds::DrawIndirect(
     uint32_t drawCount,
     uint32_t stride)
 {
+    if (!_CachedEncState.graphicsPipeline) {
+        return;
+    }
     MTLPrimitiveType mtlType =
         HgiMetalConversions::GetPrimitiveType(_primitiveType);
     id<MTLBuffer> drawBufferId =
@@ -627,6 +635,9 @@ HgiMetalGraphicsCmds::DrawIndexed(
     uint32_t instanceCount,
     uint32_t baseInstance)
 {
+    if (!_CachedEncState.graphicsPipeline) {
+        return;
+    }
     _SyncArgumentBuffer();
 
     HgiMetalBuffer* indexBuf = static_cast<HgiMetalBuffer*>(indexBuffer.Get());
@@ -678,6 +689,9 @@ HgiMetalGraphicsCmds::DrawIndexedIndirect(
     std::vector<uint32_t> const& drawParameterBufferUInt32,
     uint32_t patchBaseVertexByteOffset)
 {
+    if (!_CachedEncState.graphicsPipeline) {
+        return;
+    }
     MTLPrimitiveType mtlType =
         HgiMetalConversions::GetPrimitiveType(_primitiveType);
     id<MTLBuffer> drawBufferId =

@@ -73,6 +73,9 @@ public:
                        id<MTLBuffer> argBuffer);
     
     HGIMETAL_API
+    static void FlushArgumentBuffer(id<MTLBuffer> argumentBuffer);
+
+    HGIMETAL_API
     static void SetConstantValues(
         id<MTLBuffer> argumentBuffer,
         HgiShaderStage stages,

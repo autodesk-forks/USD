@@ -175,7 +175,7 @@ HgiVulkanCommandQueue::AcquireCommandBuffer()
                 if (cb->UpdateInFlightStatus(HgiSubmitWaitTypeNoWait) ==
                     HgiVulkanCommandBuffer::InFlightUpdateResultFinishedFlight)
                 {
-                    _ReleaseInflightBit(pool, cb->GetInflightId(), /*enabled*/ true);
+                    _ReleaseInflightBit(pool, cb->GetInflightId(), /*enabled*/ false);
                 }
             }
 

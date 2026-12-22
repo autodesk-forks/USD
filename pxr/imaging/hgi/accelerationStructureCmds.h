@@ -21,8 +21,8 @@
 // KIND, either express or implied. See the Apache License for the specific
 // language governing permissions and limitations under the Apache License.
 //
-#ifndef PXR_IMAGING_ACCELERATION_STRUCTURE_CMDS_H
-#define PXR_IMAGING_ACCELERATION_STRUCTURE_CMDS_H
+#ifndef PXR_IMAGING_HGI_ACCELERATION_STRUCTURE_CMDS_H
+#define PXR_IMAGING_HGI_ACCELERATION_STRUCTURE_CMDS_H
 
 #include "pxr/pxr.h"
 #include "pxr/imaging/hgi/api.h"

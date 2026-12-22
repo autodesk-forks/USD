@@ -106,6 +106,11 @@ HgiMetalCapabilities::HgiMetalCapabilities(id<MTLDevice> device)
     _SetFlag(HgiDeviceCapabilitiesBitsPrimitiveIdEmulation,
              requiresPrimitiveIdEmulation);
 
+    // Acceleration-structure support is a device property, not a macOS-wide one.
+    if (@available(macOS 11.0, ios 14.0, *)) {
+        _SetFlag(HgiDeviceCapabilitiesBitsRayTracing, [device supportsRaytracing]);
+    }
+
     defaultStorageMode = MTLResourceStorageModeShared;
 #if defined(ARCH_OS_OSX)
     if (!unifiedMemory) {

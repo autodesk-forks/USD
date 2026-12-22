@@ -18,7 +18,12 @@
 #include "pxr/imaging/hgi/tokens.h"
 
 #import <Metal/Metal.h>
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <stack>
+#include <vector>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -140,6 +145,18 @@ public:
     void EndFrame() override;
 
     HGIMETAL_API
+    void SetSerializeCommandBuffers(bool serialize) override;
+
+    HGIMETAL_API
+    void WaitForIdle() override;
+
+    HGIMETAL_API
+    void CommitTracked(id<MTLCommandBuffer> commandBuffer);
+
+    HGIMETAL_API
+    double GetAccumulatedGpuTimeMs() override;
+
+    HGIMETAL_API
     void GarbageCollect() override;
 
     HGIMETAL_API
@@ -242,6 +259,23 @@ private:
         *handle = HgiHandle<T>();
     }
 
+    // Like _TrashObject, but commands in the current command buffer, or in any
+    // previously committed command buffer that is still executing, may
+    // reference the object. Delete it only once all of that work has
+    // completed.
+    template<class T>
+    void _TrashObjectAfterWork(HgiHandle<T>* handle) {
+        T* object = handle->Get();
+        *handle = HgiHandle<T>();
+        if (object) {
+            _DeleteWhenIdle([object]() { delete object; });
+        }
+    }
+
+    // Runs deleter immediately if no command buffer is in flight and none has
+    // pending work, otherwise once the relevant command buffers have completed.
+    void _DeleteWhenIdle(std::function<void()> deleter);
+
     id<MTLDevice> _device;
     id<MTLCommandQueue> _commandQueue;
     id<MTLCommandBuffer> _commandBuffer;
@@ -263,6 +297,28 @@ private:
 
     int _frameDepth;
     bool _workToFlush;
+
+    bool _serializeCommandBuffers;
+    id<MTLEvent> _commandBufferOrderingEvent;
+    uint64_t _commandBufferOrderingValue;
+
+    // Accumulated GPU time in nanoseconds. Only a monotonic counter, so
+    // relaxed ordering is sufficient for every access.
+    std::atomic<uint64_t> _accumulatedGpuTimeNs;
+
+    // Guards _inFlightCommandBuffers and _deferredDeletes. The mutex (rather
+    // than a bare atomic) is needed so that WaitForIdle cannot miss the
+    // notification that the last command buffer completed.
+    struct _DeferredDelete {
+        std::function<void()> deleter;
+        // True once a command buffer that may reference the object has been
+        // committed (and so is counted in _inFlightCommandBuffers).
+        bool committed;
+    };
+    std::mutex _inFlightMutex;
+    std::condition_variable _inFlightCv;
+    size_t _inFlightCommandBuffers;
+    std::vector<_DeferredDelete> _deferredDeletes;
 
     struct AutoReleasePool;
     std::unique_ptr<AutoReleasePool> _pool;

@@ -199,7 +199,6 @@ void copyAlignedHandle(std::vector<uint8_t>& dst, uint32_t dstIdx, const std::ve
 
     memcpy(&dst[dstIdx * stride], &src[srcIdx * stride], stride);
 }
-VkDeviceOrHostAddressConstKHR GetBufferAddress(HgiBufferHandle buffer);
 
 
 void HgiVulkanRayTracingPipeline::WriteShaderGroup(const HgiRayTracingPipelineGroupDesc &group , const std::vector<uint8_t>& shaderHandleStorage, uint32_t shaderHandleIndex, std::vector<uint8_t>& buffer, size_t &strideOut) {

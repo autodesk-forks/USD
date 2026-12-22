@@ -31,6 +31,8 @@
 #include "pxr/imaging/hgiMetal/diagnostic.h"
 #include "pxr/imaging/hgiMetal/resourceBindings.h"
 
+#include "pxr/base/tf/diagnostic.h"
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 HgiMetalAccelerationStructureCmds::HgiMetalAccelerationStructureCmds(HgiMetal* hgi)
@@ -100,6 +102,12 @@ HgiMetalAccelerationStructureCmds::Build(HgiAccelerationStructureHandleVector ac
         
         if(!structure._isBuilt)
         {
+            if (!structure._accelerationStructure)
+            {
+                structure._accelerationStructure = [device newAccelerationStructureWithSize:
+                    structure._accelerationStructureSizes.accelerationStructureSize];
+            }
+
             NSUInteger scratchBufferSize = structure._accelerationStructureSizes.buildScratchBufferSize;
             
             id <MTLBuffer> scratchBuffer = [device newBufferWithLength:scratchBufferSize options:MTLResourceStorageModePrivate];
@@ -122,6 +130,42 @@ HgiMetalAccelerationStructureCmds::Build(HgiAccelerationStructureHandleVector ac
     for (int i = 0; i < ranges.size(); i++)
     {
         HgiMetalAccelerationStructure& meshStructure = *(HgiMetalAccelerationStructure*)accelStructures[i].Get();
+
+        // Metal triangle geometry has no base-vertex or first-primitive
+        // fields, so a build range addressing a sub-range of shared buffers
+        // is expressed as byte offsets on the geometry descriptor. There is
+        // one range per acceleration structure, as in Vulkan, so it can only
+        // describe a structure with a single triangle geometry.
+        const HgiAccelerationStructureBuildRange& range = ranges[i];
+        const std::vector<HgiMetalBuildableAccelerationStructure*>& subs =
+            meshStructure._accelStructure._subStructures;
+        HgiMetalBuildableAccelerationStructure* sub =
+            subs.size() == 1 ? subs[0] : nullptr;
+        if (sub &&
+            sub->_type == HgiMetalBuildableAccelerationStructure::Type::TriangleGeom &&
+            !sub->_isBuilt) {
+            MTLAccelerationStructureTriangleGeometryDescriptor* geom = sub->_triangleGeomDesc;
+            geom.indexBufferOffset = range.primitiveOffset;
+            geom.vertexBufferOffset =
+                NSUInteger(range.firstVertex) * geom.vertexStride;
+            // The structure and its scratch buffer were sized for _entries
+            // triangles at creation.
+            if (range.primitiveCount > sub->_entries) {
+                TF_CODING_ERROR("Build range of %u triangles exceeds the %u "
+                                "the acceleration structure was created for",
+                                range.primitiveCount, sub->_entries);
+            }
+            else if (range.primitiveCount > 0) {
+                geom.triangleCount = range.primitiveCount;
+            }
+        }
+        else if (subs.size() > 1 &&
+                 (range.primitiveOffset || range.firstVertex ||
+                  range.primitiveCount)) {
+            TF_CODING_ERROR("A build range cannot address the geometries of "
+                            "a multi-geometry acceleration structure; ignored");
+        }
+
         buildStructure(meshStructure._accelStructure);
     }
 }

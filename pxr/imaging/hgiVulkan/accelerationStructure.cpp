@@ -49,7 +49,8 @@ HgiVulkanAccelerationStructureGeometry::HgiVulkanAccelerationStructureGeometry(
     _accelerationStructureGeometry.geometry.triangles.vertexStride = desc.vertexStride;
     _accelerationStructureGeometry.geometry.triangles.indexType = desc.indexType== HgiIndexTypeUInt16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32; //TODO respect format
     _accelerationStructureGeometry.geometry.triangles.indexData.deviceAddress = desc.indexData->GetDeviceAddress();
-    _accelerationStructureGeometry.geometry.triangles.transformData.deviceAddress = desc.transformData->GetDeviceAddress();
+    _accelerationStructureGeometry.geometry.triangles.transformData.deviceAddress =
+        desc.transformData ? desc.transformData->GetDeviceAddress() : 0;
 
     _primitiveCount = desc.count;
 }

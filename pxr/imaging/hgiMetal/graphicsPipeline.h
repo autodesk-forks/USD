@@ -34,6 +34,10 @@ public:
     HGIMETAL_API
     void BindPipeline(id<MTLRenderCommandEncoder> renderEncoder);
 
+    /// Return whether Metal successfully created the render pipeline state.
+    HGIMETAL_API
+    bool IsValid() const;
+
 private:
     HgiMetalGraphicsPipeline() = delete;
     HgiMetalGraphicsPipeline& operator=(const HgiMetalGraphicsPipeline&)=delete;

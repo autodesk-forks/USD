@@ -250,7 +250,7 @@ HgiVulkanShaderGenerator::_WriteConstantParams(
     }
     CreateShaderSection<HgiVulkanBlockShaderSection>(
             "ParamBuffer",
-            parameters, 0);
+            parameters, static_cast<uint32_t>(-1));
 }
 
 void

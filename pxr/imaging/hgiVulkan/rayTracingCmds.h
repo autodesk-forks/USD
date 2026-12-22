@@ -63,6 +63,9 @@ public:
     HGIVULKAN_API
         void TraceRays(uint32_t width, uint32_t height, uint32_t depth) override;
 
+    HGIVULKAN_API
+    void InsertMemoryBarrier(HgiMemoryBarrier barrier) override;
+
 protected:
     friend class HgiVulkan;
 
@@ -77,7 +80,6 @@ private:
     HgiVulkanRayTracingCmds & operator=(const HgiVulkanRayTracingCmds&) = delete;
     HgiVulkanRayTracingCmds(const HgiVulkanRayTracingCmds&) = delete;
 
-    void _BindResources();
     void _CreateCommandBuffer();
 
     HgiRayTracingPipelineHandle _pipeline;

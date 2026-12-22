@@ -217,7 +217,7 @@ HgiMetalTexture::HgiMetalTexture(HgiMetal *hgi, HgiTextureDesc const & desc)
                                  sliceCount:sliceCount
                                  levelCount:mipLevels];
         [blitCommandEncoder endEncoding];
-        [commandBuffer commit];
+        hgi->CommitTracked(commandBuffer);
         [tempTextureId release];
     }
     
@@ -226,7 +226,7 @@ HgiMetalTexture::HgiMetalTexture(HgiMetal *hgi, HgiTextureDesc const & desc)
         id <MTLBlitCommandEncoder> blitCommandEncoder = [commandBuffer blitCommandEncoder];
         [blitCommandEncoder optimizeContentsForGPUAccess:_textureId];
         [blitCommandEncoder endEncoding];
-        [commandBuffer commit];
+        hgi->CommitTracked(commandBuffer);
     }
 
     HGIMETAL_DEBUG_LABEL(_textureId, _descriptor.debugName.c_str());
@@ -276,6 +276,17 @@ uint64_t
 HgiMetalTexture::GetRawResource() const
 {
     return (uint64_t) _textureId;
+}
+
+uint64_t
+HgiMetalTexture::GetGPUResourceID() const
+{
+    if (@available(macos 13.0, *)) {
+        if (_textureId) {
+            return [_textureId gpuResourceID]._impl;
+        }
+    }
+    return 0;
 }
 
 id<MTLTexture>

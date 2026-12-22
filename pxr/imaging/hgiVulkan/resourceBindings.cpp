@@ -346,7 +346,12 @@ HgiVulkanResourceBindings::HgiVulkanResourceBindings(
             VkDescriptorBufferInfo bufferInfo;
             bufferInfo.buffer = buf->GetVulkanBuffer();
             bufferInfo.offset = bufDesc.offsets[i];
-            bufferInfo.range = VK_WHOLE_SIZE;
+            // A uniform buffer's range is limited (maxUniformBufferRange, often
+            // 64 KB), so binding the rest of a larger buffer past the offset is
+            // invalid even when the shader reads only the requested size.
+            const uint32_t size =
+                i < bufDesc.sizes.size() ? bufDesc.sizes[i] : 0;
+            bufferInfo.range = size > 0 ? VkDeviceSize(size) : VK_WHOLE_SIZE;
             bufferInfos.push_back(std::move(bufferInfo));
         }
     }

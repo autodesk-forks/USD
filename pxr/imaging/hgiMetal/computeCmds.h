@@ -11,6 +11,7 @@
 #include "pxr/base/gf/vec4i.h"
 #include "pxr/imaging/hgiMetal/api.h"
 #include "pxr/imaging/hgi/computeCmds.h"
+#include "pxr/imaging/hgi/rayTracingPipeline.h"
 #include <cstdint>
 
 #include <Metal/Metal.h>
@@ -66,6 +67,18 @@ public:
 
     HGIMETAL_API
     id<MTLComputeCommandEncoder> GetEncoder();
+
+    HGIMETAL_API
+    void TraceRays(HgiRayTracingPipelineHandle rtPipeline,
+                   HgiResourceBindingsHandle   resources,
+                   uint32_t dimX, uint32_t dimY, uint32_t dimZ,
+                   uint32_t sampleArrayIndex = 0) override;
+
+    HGIMETAL_API
+    void DispatchIndirect(HgiBufferHandle const& dispatchArgs,
+                          uint32_t byteOffset,
+                          uint32_t threadsPerGroupX,
+                          uint32_t threadsPerGroupY) override;
 
 protected:
     friend class HgiMetal;

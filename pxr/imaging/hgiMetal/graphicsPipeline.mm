@@ -392,6 +392,9 @@ HgiMetalGraphicsPipeline::_CreateDepthStencilState(HgiMetal *hgi)
 void
 HgiMetalGraphicsPipeline::BindPipeline(id<MTLRenderCommandEncoder> renderEncoder)
 {
+    if (!_renderPipelineState) {
+        return;
+    }
     [renderEncoder setRenderPipelineState:_renderPipelineState];
     if (_descriptor.primitiveType == HgiPrimitiveTypePatchList) {
         if (_constantTessFactors == nullptr) {
@@ -469,6 +472,12 @@ HgiMetalGraphicsPipeline::BindPipeline(id<MTLRenderCommandEncoder> renderEncoder
 
     TF_VERIFY(_descriptor.rasterizationState.lineWidth == 1.0f,
         "Missing implementation buffers");
+}
+
+bool
+HgiMetalGraphicsPipeline::IsValid() const
+{
+    return _renderPipelineState != nil;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

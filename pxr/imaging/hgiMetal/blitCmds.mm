@@ -283,7 +283,7 @@ HgiMetalBlitCmds::CopyTextureCpuToGpu(
                              sliceCount:sliceCount
                              levelCount:1];
     [blitCommandEncoder endEncoding];
-    [commandBuffer commit];
+    _hgi->CommitTracked(commandBuffer);
     [tempTextureId release];
 }
 

@@ -31,6 +31,9 @@
 #include "pxr/imaging/hgiMetal/conversions.h"
 #include "pxr/imaging/hgiMetal/buffer.h"
 
+#include <algorithm>
+#include <cmath>
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 HgiMetalRayTracingPipeline::HgiMetalRayTracingPipeline(
@@ -39,6 +42,7 @@ HgiMetalRayTracingPipeline::HgiMetalRayTracingPipeline(
     : HgiRayTracingPipeline(desc)
     , _inflightBits(0)
     , _pipelineState(nil)
+    , _materialShaderBindingTable(nil)
     , _hgi((HgiMetal*)hgi)
 {
     id<MTLDevice> device = _hgi->GetPrimaryDevice();
@@ -54,6 +58,14 @@ HgiMetalRayTracingPipeline::HgiMetalRayTracingPipeline(
         else
             [linkedFunctionsArray addObject:function->GetShaderId()];
     }
+
+    for (void* function : desc.extraLinkedFunctions)
+    {
+        if (function) {
+            [linkedFunctionsArray addObject:(__bridge id<MTLFunction>)function];
+        }
+    }
+
     MTLLinkedFunctions *linkedFunctions = nil;
     if (linkedFunctionsArray) {
         linkedFunctions = [[MTLLinkedFunctions alloc] init];
@@ -161,6 +173,7 @@ HgiMetalRayTracingPipeline::HgiMetalRayTracingPipeline(
 
 HgiMetalRayTracingPipeline::~HgiMetalRayTracingPipeline()
 {
+    [_materialShaderBindingTable release];
     assert(0);
     // vkDestroyPipelineLayout(
     //     _device->GetMetalDevice(),
@@ -193,8 +206,12 @@ void HgiMetalRayTracingPipeline::BindPipeline(id<MTLComputeCommandEncoder> compu
     {
         if (_descriptor.groups[i].closestHitShader != 0xFFFF)
         {
-
+            // Inline ray-gen kernels link a hit group with no
+            // shader-record buffer. Skip rather than dereferencing null.
             HgiMetalBuffer* metalbuffer = static_cast<HgiMetalBuffer*>(_descriptor.groups[i].pShaderRecord);
+            if (!metalbuffer) {
+                continue;
+            }
             id<MTLBuffer> bufferId = metalbuffer->GetBufferId();
 
             MTLResourceUsage usage = MTLResourceUsageRead;
@@ -210,6 +227,60 @@ HGIMETAL_API
 id<MTLComputePipelineState> HgiMetalRayTracingPipeline::GetMetalPipelineState()
 {
     return _pipelineState;
+}
+
+void
+HgiMetalRayTracingPipeline::DispatchRays(
+    id<MTLComputeCommandEncoder> encoder,
+    uint32_t dimX, uint32_t dimY, uint32_t dimZ)
+{
+    const uint32_t maxTotalThreads = static_cast<uint32_t>(
+        [_pipelineState maxTotalThreadsPerThreadgroup]);
+    const uint32_t exeWidth = static_cast<uint32_t>(
+        [_pipelineState threadExecutionWidth]);
+
+    uint32_t thread_width, thread_height, thread_depth;
+    thread_width = std::min(maxTotalThreads, exeWidth);
+    if (dimY == 1 && dimZ == 1) {
+        thread_height = 1;
+        thread_depth = 1;
+    }
+    else if(dimZ == 1) {
+        thread_width = exeWidth;
+        thread_height = maxTotalThreads / thread_width;
+        thread_depth = 1;
+    }
+    else {
+        // Cube root of the number of execution-width groups per threadgroup
+        // (small, bounded by the device limits), but at least 1.
+        const uint32_t dim = std::max(1u, static_cast<uint32_t>(std::cbrt(
+            static_cast<float>(maxTotalThreads / exeWidth))));
+        thread_width = dim;
+        thread_height = dim;
+        thread_depth = dim;
+    }
+
+    [encoder setVisibleFunctionTable:_shaderBindingTable.hitShaderBindingTable
+                       atBufferIndex:6];
+    [encoder setVisibleFunctionTable:_shaderBindingTable.missShaderBindingTable
+                       atBufferIndex:7];
+    if (_materialShaderBindingTable) {
+        [encoder setVisibleFunctionTable:_materialShaderBindingTable
+                           atBufferIndex:8];
+    }
+
+    [encoder dispatchThreads:MTLSizeMake(dimX, dimY, dimZ)
+       threadsPerThreadgroup:MTLSizeMake(std::min(thread_width, dimX),
+                                         std::min(thread_height, dimY),
+                                         std::min(thread_depth, dimZ))];
+}
+
+void
+HgiMetalRayTracingPipeline::SetMaterialShaderBindingTable(
+    id<MTLVisibleFunctionTable> table)
+{
+    [_materialShaderBindingTable release];
+    _materialShaderBindingTable = [table retain];
 }
 
 uint64_t &

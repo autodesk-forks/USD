@@ -50,7 +50,14 @@ public:
                                            HgiAccelerationStructureInstanceGeometryDesc const& _instanceGeomStructure);
     HgiMetalBuildableAccelerationStructure(Hgi* pHgi,
                                            HgiAccelerationStructureDesc const& _structure);
-    ~HgiMetalBuildableAccelerationStructure() {};
+    ~HgiMetalBuildableAccelerationStructure()
+    {
+        // A passthrough structure borrows both from its single geometry.
+        if (!_isPassthrough) {
+            [_accelerationStructureDesc release];
+            [_accelerationStructure release];
+        }
+    }
     
     id<MTLBuffer>                                               GetInstanceBuffer() const { return _instancesBuffer; }
     id<MTLAccelerationStructure>                                GetAccelerationStructure() const { return _accelerationStructure; }

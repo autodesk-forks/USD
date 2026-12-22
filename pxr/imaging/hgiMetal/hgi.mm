@@ -30,6 +30,8 @@
 #include "pxr/base/tf/registryManager.h"
 #include "pxr/base/tf/type.h"
 
+#include <iostream>
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 TF_REGISTRY_FUNCTION(TfType)
@@ -67,6 +69,11 @@ HgiMetal::HgiMetal(id<MTLDevice> device)
 , _currentCmds(nullptr)
 , _frameDepth(0)
 , _workToFlush(false)
+, _serializeCommandBuffers(false)
+, _commandBufferOrderingEvent(nil)
+, _commandBufferOrderingValue(0)
+, _accumulatedGpuTimeNs(0)
+, _inFlightCommandBuffers(0)
 , _pool(std::make_unique<AutoReleasePool>())
 {
     if (!_device) {
@@ -131,9 +138,15 @@ HgiMetal::HgiMetal(id<MTLDevice> device)
 
 HgiMetal::~HgiMetal()
 {
-    [_commandBuffer commit];
-    [_commandBuffer waitUntilCompleted];
+    WaitForIdle();
+    CommitTracked(_commandBuffer);
+    WaitForIdle();
+    for (_DeferredDelete& d : _deferredDeletes) {
+        d.deleter();
+    }
+    _deferredDeletes.clear();
     [_commandBuffer release];
+    [_commandBufferOrderingEvent release];
     [_captureScopeFullFrame release];
     [_commandQueue release];
     [_argEncoderBuffer release];
@@ -415,7 +428,7 @@ HgiAccelerationStructureHandle HgiMetal::CreateAccelerationStructure(HgiAccelera
 
 void HgiMetal::DestroyAccelerationStructure(HgiAccelerationStructureHandle* accelStructHandle) 
 {
-    delete accelStructHandle->Get();
+    _TrashObjectAfterWork(accelStructHandle);
 }
 
 HgiAccelerationStructureGeometryHandle HgiMetal::CreateAccelerationStructureGeometry(HgiAccelerationStructureTriangleGeometryDesc const& desc) 
@@ -434,7 +447,7 @@ HgiAccelerationStructureGeometryHandle HgiMetal::CreateAccelerationStructureGeom
 
 void HgiMetal::DestroyAccelerationStructureGeometry(HgiAccelerationStructureGeometryHandle* accelStructHandle) 
 {
-    delete accelStructHandle->Get();
+    _TrashObjectAfterWork(accelStructHandle);
 }
 
 id<MTLCommandQueue>
@@ -477,6 +490,22 @@ HgiMetal::GetAPIVersion() const
     return GetCapabilities()->GetAPIVersion();
 }
 
+double
+HgiMetal::GetAccumulatedGpuTimeMs()
+{
+    return static_cast<double>(
+        _accumulatedGpuTimeNs.load(std::memory_order_relaxed)) * 1e-6;
+}
+
+void
+HgiMetal::SetSerializeCommandBuffers(bool serialize)
+{
+    _serializeCommandBuffers = serialize;
+    if (serialize && !_commandBufferOrderingEvent) {
+        _commandBufferOrderingEvent = [_device newEvent];
+    }
+}
+
 void
 HgiMetal::CommitPrimaryCommandBuffer(
     CommitCommandBufferWaitType waitType,
@@ -486,10 +515,27 @@ HgiMetal::CommitPrimaryCommandBuffer(
         return;
     }
 
+    if (_serializeCommandBuffers && _commandBufferOrderingEvent) {
+        [_commandBuffer encodeSignalEvent:_commandBufferOrderingEvent
+                                    value:++_commandBufferOrderingValue];
+        static bool const logSerialize =
+            TfGetenvBool("HGIMETAL_LOG_SERIALIZE", false);
+        if (logSerialize) {
+            std::cerr << "hgiMetal: ordered primary command buffer "
+                      << _commandBufferOrderingValue << std::endl;
+        }
+    }
+
     CommitSecondaryCommandBuffer(_commandBuffer, waitType);
     [_commandBuffer release];
     _commandBuffer = [_commandQueue commandBuffer];
     [_commandBuffer retain];
+
+    if (_serializeCommandBuffers && _commandBufferOrderingEvent &&
+        _commandBufferOrderingValue > 0) {
+        [_commandBuffer encodeWaitForEvent:_commandBufferOrderingEvent
+                                     value:_commandBufferOrderingValue];
+    }
 
     _workToFlush = false;
 }
@@ -515,13 +561,99 @@ HgiMetal::CommitSecondaryCommandBuffer(
          }];
     }
 
-    [commandBuffer commit];
+    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> cmdBuffer)
+     {
+        double const seconds = cmdBuffer.GPUEndTime - cmdBuffer.GPUStartTime;
+        if (seconds > 0.0) {
+            _accumulatedGpuTimeNs.fetch_add(
+                static_cast<uint64_t>(seconds * 1e9),
+                std::memory_order_relaxed);
+        }
+     }];
+
+    CommitTracked(commandBuffer);
     if (waitType == CommitCommandBuffer_WaitUntilScheduled) {
         [commandBuffer waitUntilScheduled];
     }
     else if (waitType == CommitCommandBuffer_WaitUntilCompleted) {
         [commandBuffer waitUntilCompleted];
     }
+}
+
+void
+HgiMetal::CommitTracked(id<MTLCommandBuffer> commandBuffer)
+{
+    if (!commandBuffer) {
+        TF_CODING_ERROR("Null command buffer");
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(_inFlightMutex);
+        ++_inFlightCommandBuffers;
+        if (commandBuffer == _commandBuffer) {
+            // The primary command buffer holds the work recorded since the
+            // last commit; objects trashed in the meantime may be used by it.
+            for (_DeferredDelete& d : _deferredDeletes) {
+                d.committed = true;
+            }
+        }
+    }
+    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> cmdBuffer)
+     {
+        // If this is the last command buffer in flight, everything committed
+        // so far has completed, so objects waiting on it can be deleted.
+        // Delete before the counter drops so that WaitForIdle returns only
+        // once that is done. Repeat until nothing new was queued meanwhile.
+        for (;;) {
+            std::vector<_DeferredDelete> ready;
+            {
+                std::lock_guard<std::mutex> lock(_inFlightMutex);
+                if (_inFlightCommandBuffers == 1) {
+                    std::vector<_DeferredDelete> pending;
+                    for (_DeferredDelete& d : _deferredDeletes) {
+                        (d.committed ? ready : pending).push_back(std::move(d));
+                    }
+                    _deferredDeletes = std::move(pending);
+                }
+                if (ready.empty()) {
+                    --_inFlightCommandBuffers;
+                    _inFlightCv.notify_all();
+                    return;
+                }
+            }
+            for (_DeferredDelete& d : ready) {
+                d.deleter();
+            }
+        }
+     }];
+    [commandBuffer commit];
+}
+
+void
+HgiMetal::_DeleteWhenIdle(std::function<void()> deleter)
+{
+    {
+        std::lock_guard<std::mutex> lock(_inFlightMutex);
+        if (_workToFlush || _inFlightCommandBuffers > 0) {
+            // With pending work, the object waits for the primary command
+            // buffer too; CommitTracked marks it committed.
+            _deferredDeletes.push_back({std::move(deleter), !_workToFlush});
+            return;
+        }
+    }
+    deleter();
+}
+
+void
+HgiMetal::WaitForIdle()
+{
+    if (_workToFlush) {
+        CommitPrimaryCommandBuffer(CommitCommandBuffer_NoWait);
+    }
+
+    std::unique_lock<std::mutex> lock(_inFlightMutex);
+    _inFlightCv.wait(lock, [this] { return _inFlightCommandBuffers == 0; });
 }
 
 void

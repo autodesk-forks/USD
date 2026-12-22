@@ -10,12 +10,24 @@
 #include "pxr/imaging/hgiMetal/conversions.h"
 #include "pxr/imaging/hgiMetal/diagnostic.h"
 #include "pxr/imaging/hgiMetal/hgi.h"
+#include "pxr/imaging/hgiMetal/rayTracingPipeline.h"
 #include "pxr/imaging/hgiMetal/resourceBindings.h"
 #include "pxr/imaging/hgiMetal/texture.h"
 
 #include "pxr/base/arch/defines.h"
+#include "pxr/base/tf/diagnostic.h"
+
+#include <algorithm>
 
 PXR_NAMESPACE_OPEN_SCOPE
+
+namespace {
+
+// Byte offset into the argument buffer of the 32-bit sample array index
+// written by TraceRays. Ray tracing shaders reading the index must match.
+constexpr NSUInteger kSampleArrayIndexByteOffset = 12 * sizeof(uint64_t);
+
+}
 
 HgiMetalComputeCmds::HgiMetalComputeCmds(
     HgiMetal* hgi,
@@ -144,6 +156,50 @@ HgiMetalComputeCmds::Dispatch(int dimX, int dimY)
 }
 
 void
+HgiMetalComputeCmds::DispatchIndirect(
+    HgiBufferHandle const& dispatchArgs,
+    uint32_t byteOffset,
+    uint32_t threadsPerGroupX,
+    uint32_t threadsPerGroupY)
+{
+    HgiMetalBuffer* argsBuffer =
+        dynamic_cast<HgiMetalBuffer*>(dispatchArgs.Get());
+    if (!argsBuffer || threadsPerGroupX == 0 || threadsPerGroupY == 0) {
+        return;
+    }
+    if (!TF_VERIFY(_pipelineState)) {
+        return;
+    }
+
+    _CreateEncoder();
+
+    uint32_t maxTotalThreads =
+        [_pipelineState->GetMetalPipelineState() maxTotalThreadsPerThreadgroup];
+    while (threadsPerGroupX * threadsPerGroupY > maxTotalThreads &&
+           threadsPerGroupY > 1) {
+        threadsPerGroupY /= 2;
+    }
+    if (threadsPerGroupX * threadsPerGroupY > maxTotalThreads) {
+        threadsPerGroupX = maxTotalThreads;
+        threadsPerGroupY = 1;
+    }
+
+    HgiMetalResourceBindings::FlushArgumentBuffer(_argumentBuffer);
+
+    [_encoder dispatchThreadgroupsWithIndirectBuffer:argsBuffer->GetBufferId()
+                               indirectBufferOffset:byteOffset
+                              threadsPerThreadgroup:MTLSizeMake(
+                                                        threadsPerGroupX,
+                                                        threadsPerGroupY, 1)];
+
+    if (!_secondaryCommandBuffer) {
+        _hgi->SetHasWork();
+    }
+
+    _argumentBuffer = nil;
+}
+
+void
 HgiMetalComputeCmds::PushDebugGroup(
         const char* label,
         const GfVec4f& color)
@@ -230,6 +286,57 @@ id<MTLComputeCommandEncoder> HgiMetalComputeCmds::GetEncoder()
 {
     _CreateEncoder();
     return _encoder;
+}
+
+void
+HgiMetalComputeCmds::TraceRays(
+    HgiRayTracingPipelineHandle rtPipeline,
+    HgiResourceBindingsHandle   resources,
+    uint32_t dimX, uint32_t dimY, uint32_t dimZ,
+    uint32_t sampleArrayIndex)
+{
+    if (dimX == 0 || dimY == 0 || dimZ == 0) {
+        return;
+    }
+
+    _CreateEncoder();
+
+    HgiMetalRayTracingPipeline* pso =
+        dynamic_cast<HgiMetalRayTracingPipeline*>(rtPipeline.Get());
+    if (!TF_VERIFY(pso)) {
+        return;
+    }
+    pso->BindPipeline(_encoder);
+
+    if (HgiMetalResourceBindings* rb =
+            dynamic_cast<HgiMetalResourceBindings*>(resources.Get()))
+    {
+        _CreateArgumentBuffer();
+        rb->BindResources(_hgi, _encoder, _argumentBuffer);
+    }
+
+    if (_argumentBuffer &&
+        _argumentBuffer.length >= kSampleArrayIndexByteOffset + sizeof(uint32_t)) {
+        uint8_t* dst = static_cast<uint8_t*>(_argumentBuffer.contents) +
+            kSampleArrayIndexByteOffset;
+        const uint8_t* src =
+            reinterpret_cast<const uint8_t*>(&sampleArrayIndex);
+        std::copy_n(src, sizeof(uint32_t), dst);
+    }
+    else {
+        TF_CODING_ERROR("TraceRays needs resource bindings with an argument "
+                        "buffer to receive the sample array index.");
+    }
+
+    HgiMetalResourceBindings::FlushArgumentBuffer(_argumentBuffer);
+
+    pso->DispatchRays(_encoder, dimX, dimY, dimZ);
+
+    if (!_secondaryCommandBuffer) {
+        _hgi->SetHasWork();
+    }
+
+    _argumentBuffer = nil;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

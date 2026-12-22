@@ -99,8 +99,10 @@ bool operator==(
     const HgiResourceBindingsDesc& rhs)
 {
     return lhs.debugName == rhs.debugName &&
+           lhs.accelerationStructures == rhs.accelerationStructures &&
            lhs.buffers == rhs.buffers &&
-           lhs.textures == rhs.textures;
+           lhs.textures == rhs.textures &&
+           lhs.indirectTextures == rhs.indirectTextures;
 }
 
 bool operator!=(

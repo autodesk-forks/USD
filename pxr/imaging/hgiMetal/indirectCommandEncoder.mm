@@ -714,6 +714,9 @@ HgiMetalIndirectCommandEncoder::ExecuteDraw(
     // Bind the encoder pipeline and draw everything in the ICB
     HgiMetalGraphicsPipeline* graphicsPipeline =
         static_cast<HgiMetalGraphicsPipeline*>(metalCommands->graphicsPipeline.Get());
+    if (!graphicsPipeline || !graphicsPipeline->IsValid()) {
+        return;
+    }
     graphicsPipeline->BindPipeline(encoder);
 
     // Bind the resources.

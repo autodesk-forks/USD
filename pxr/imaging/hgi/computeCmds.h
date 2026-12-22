@@ -10,6 +10,7 @@
 #include "pxr/pxr.h"
 #include "pxr/imaging/hgi/api.h"
 #include "pxr/imaging/hgi/computePipeline.h"
+#include "pxr/imaging/hgi/rayTracingPipeline.h"
 #include "pxr/imaging/hgi/resourceBindings.h"
 #include "pxr/imaging/hgi/cmds.h"
 #include <memory>
@@ -87,6 +88,29 @@ public:
     /// Returns the dispatch method for this encoder.
     HGI_API
     virtual HgiComputeDispatch GetDispatchMethod() const = 0;
+
+    /// Binds \p rtPipeline and \p resources and launches a ray tracing
+    /// dispatch of dimX * dimY * dimZ rays from within a compute encoder.
+    /// \p sampleArrayIndex selects the sample slot the shaders read from.
+    /// Backends that do not support this raise a coding error by default.
+    HGI_API
+    virtual void TraceRays(
+        HgiRayTracingPipelineHandle rtPipeline,
+        HgiResourceBindingsHandle   resources,
+        uint32_t dimX, uint32_t dimY, uint32_t dimZ,
+        uint32_t sampleArrayIndex = 0);
+
+    /// Dispatches the currently bound compute pipeline with the threadgroup
+    /// counts read from \p dispatchArgs at \p byteOffset (three consecutive
+    /// uint32_t values). \p threadsPerGroupX and \p threadsPerGroupY give the
+    /// threadgroup size (clamped to what the pipeline supports).
+    /// Backends that do not support this raise a coding error by default.
+    HGI_API
+    virtual void DispatchIndirect(
+        HgiBufferHandle const& dispatchArgs,
+        uint32_t byteOffset,
+        uint32_t threadsPerGroupX,
+        uint32_t threadsPerGroupY);
 
 protected:
     HGI_API

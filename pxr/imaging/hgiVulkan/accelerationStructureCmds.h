@@ -70,7 +70,6 @@ private:
     HgiVulkanAccelerationStructureCmds & operator=(const HgiVulkanAccelerationStructureCmds&) = delete;
     HgiVulkanAccelerationStructureCmds(const HgiVulkanAccelerationStructureCmds&) = delete;
 
-    void _BindResources();
     void _CreateCommandBuffer();
 
     HgiVulkan* _hgi;

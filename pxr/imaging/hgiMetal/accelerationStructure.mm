@@ -25,6 +25,7 @@
 #include "pxr/imaging/hgiMetal/accelerationStructure.h"
 #include "pxr/imaging/hgiMetal/conversions.h"
 #include "pxr/imaging/hgiMetal/buffer.h"
+#include "pxr/base/tf/diagnostic.h"
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -51,6 +52,18 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
 
     _triangleGeomDesc.triangleCount = _hgiDesc.count;
     
+    if (@available(macOS 15.0, iOS 18.0, *))
+    {
+        HgiMetalBuffer* transformBuffer =
+            dynamic_cast<HgiMetalBuffer*>(_hgiDesc.transformData.Get());
+        if (transformBuffer)
+        {
+            _triangleGeomDesc.transformationMatrixBuffer = transformBuffer->GetBufferId();
+            _triangleGeomDesc.transformationMatrixBufferOffset = 0;
+            _triangleGeomDesc.transformationMatrixLayout = MTLMatrixLayoutRowMajor;
+        }
+    }
+
     if (primitiveData)
     {
         _triangleGeomDesc.primitiveDataBuffer = primitiveData->GetBufferId();
@@ -75,9 +88,10 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
     accelDescriptor.usage = MTLAccelerationStructureUsageNone;
     
     id<MTLDevice> _device = ((HgiMetal*)pHgi)->GetPrimaryDevice();
-    _accelerationStructureDesc = accelDescriptor;
+    _accelerationStructureDesc = [accelDescriptor retain];
     _accelerationStructureSizes = [_device accelerationStructureSizesWithDescriptor:accelDescriptor];
-    _accelerationStructure = [_device newAccelerationStructureWithSize:_accelerationStructureSizes.accelerationStructureSize];
+
+    _accelerationStructure = nil;
 }
 
 HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
@@ -102,7 +116,7 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
         
         MTLAccelerationStructureInstanceDescriptor& instanceDesc = instanceDescriptors[i];
         instanceDesc.options = MTLAccelerationStructureInstanceOptionOpaque;
-        instanceDesc.mask = 2; //instance.mask;
+        instanceDesc.mask = instance.mask;
         instanceDesc.accelerationStructureIndex = (uint32)i;
         instanceDesc.intersectionFunctionTableOffset = 0;
         
@@ -123,8 +137,8 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
     accelDescriptor.instanceDescriptorBufferOffset = 0;
     accelDescriptor.instanceDescriptorStride = sizeof(MTLAccelerationStructureInstanceDescriptor);
     accelDescriptor.usage = MTLAccelerationStructureUsageNone;
-    
-    _accelerationStructureDesc = accelDescriptor;
+
+    _accelerationStructureDesc = [accelDescriptor retain];
     _accelerationStructureSizes = [device accelerationStructureSizesWithDescriptor:accelDescriptor];
     _accelerationStructure = [device newAccelerationStructureWithSize:_accelerationStructureSizes.accelerationStructureSize];
 }
@@ -139,6 +153,11 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
     {
         //Do a pass through instead
         HgiMetalAccelerationStructureGeometry* geom = (HgiMetalAccelerationStructureGeometry*)_hgiDesc.geometry[0].Get();
+        if (!geom->_accelStructure._accelerationStructure)
+        {
+            geom->_accelStructure._accelerationStructure = [device newAccelerationStructureWithSize:
+                geom->_accelStructure._accelerationStructureSizes.accelerationStructureSize];
+        }
         _accelerationStructureDesc = geom->_accelStructure._accelerationStructureDesc;
         _accelerationStructure = geom->_accelStructure._accelerationStructure;
         _accelerationStructureSizes = geom->_accelStructure._accelerationStructureSizes;
@@ -146,6 +165,35 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
         _isPassthrough = true;
         
         _subStructures.push_back(&geom->_accelStructure);
+    }
+    else if (_hgiDesc.type == HgiAccelerationStructureTypeBottomLevel)
+    {
+        NSMutableArray* geometryDescriptors =
+            [NSMutableArray arrayWithCapacity:_hgiDesc.geometry.size()];
+        for (HgiAccelerationStructureGeometryHandle const& handle : _hgiDesc.geometry)
+        {
+            HgiMetalAccelerationStructureGeometry* geom =
+                dynamic_cast<HgiMetalAccelerationStructureGeometry*>(handle.Get());
+            if (!TF_VERIFY(geom && geom->_accelStructure._type == Type::TriangleGeom &&
+                    geom->_accelStructure._triangleGeomDesc,
+                    "A multi-geometry bottom-level structure supports triangle geometry only"))
+            {
+                continue;
+            }
+            [geometryDescriptors addObject:geom->_accelStructure._triangleGeomDesc];
+            _entries += geom->_accelStructure._entries;
+        }
+
+        MTLPrimitiveAccelerationStructureDescriptor* accelDescriptor =
+            [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+        accelDescriptor.geometryDescriptors = geometryDescriptors;
+        accelDescriptor.usage = MTLAccelerationStructureUsageNone;
+
+        _type = Type::TriangleGeom;
+        _accelerationStructureDesc = [accelDescriptor retain];
+        _accelerationStructureSizes = [device accelerationStructureSizesWithDescriptor:accelDescriptor];
+        _accelerationStructure = [device newAccelerationStructureWithSize:
+            _accelerationStructureSizes.accelerationStructureSize];
     }
     else
     {
@@ -159,12 +207,17 @@ HgiMetalBuildableAccelerationStructure::HgiMetalBuildableAccelerationStructure(
         for(size_t i = 0; i < numInstances; i++)
         {
             HgiMetalAccelerationStructureGeometry* geom = (HgiMetalAccelerationStructureGeometry*)_hgiDesc.geometry[i].Get();
+            if (!geom->_accelStructure._accelerationStructure)
+            {
+                geom->_accelStructure._accelerationStructure = [device newAccelerationStructureWithSize:
+                    geom->_accelStructure._accelerationStructureSizes.accelerationStructureSize];
+            }
             [instAccelArray addObject:geom->_accelStructure._accelerationStructure];
             _subStructures.push_back(&geom->_accelStructure);
             
             MTLAccelerationStructureInstanceDescriptor& instDesc = instDescArray[i];
             instDesc.options = MTLAccelerationStructureInstanceOptionOpaque;
-            instDesc.mask = 2; //?
+            instDesc.mask = 0xFF;
             instDesc.accelerationStructureIndex = (uint32)i;
             instDesc.intersectionFunctionTableOffset = 0;
             

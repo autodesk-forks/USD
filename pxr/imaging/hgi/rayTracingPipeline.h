@@ -87,6 +87,8 @@ struct HgiRayTracingPipelineDesc
     std::vector<HgiRayTracingPipelineShaderDesc> shaders;
     std::vector<HgiRayTracingPipelineGroupDesc> groups;
     uint32_t maxRayRecursionDepth;
+
+    std::vector<void*> extraLinkedFunctions;
 };
 
 

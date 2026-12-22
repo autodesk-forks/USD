@@ -39,7 +39,7 @@ bool operator==(
     const HgiAccelerationStructureBindDesc& rhs);
 
 HGI_API
-inline bool operator!=(
+bool operator!=(
     const HgiAccelerationStructureBindDesc& lhs,
     const HgiAccelerationStructureBindDesc& rhs);
 
@@ -171,6 +171,8 @@ struct HgiResourceBindingsDesc
     HgiAccelerationStructureBindDescVector accelerationStructures;
     HgiBufferBindDescVector buffers;
     HgiTextureBindDescVector textures;
+
+    HgiTextureHandleVector indirectTextures;
 };
 
 HGI_API

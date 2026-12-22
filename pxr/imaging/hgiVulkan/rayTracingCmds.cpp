@@ -74,7 +74,7 @@ void  HgiVulkanRayTracingCmds::BindResources(HgiResourceBindingsHandle resources
     vkCmdBindDescriptorSets(vkCommandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pVkPipeline->GetVulkanPipelineLayout(), 0, 1, &descriptorSet, 0, 0);
 
 }
-void  HgiVulkanRayTracingCmds::HgiVulkanRayTracingCmds::BindPipeline(HgiRayTracingPipelineHandle pipeline)
+void HgiVulkanRayTracingCmds::BindPipeline(HgiRayTracingPipelineHandle pipeline)
 {
     _CreateCommandBuffer();
 
@@ -141,7 +141,14 @@ void
         &callableShaderSbtEntry,
         width,
         height,
-        1);
+        depth);
+}
+
+void
+HgiVulkanRayTracingCmds::InsertMemoryBarrier(HgiMemoryBarrier barrier)
+{
+    _CreateCommandBuffer();
+    _commandBuffer->InsertMemoryBarrier(barrier);
 }
 
 bool

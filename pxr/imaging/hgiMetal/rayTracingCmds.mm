@@ -105,54 +105,22 @@ void  HgiMetalRayTracingCmds::BindResources(HgiResourceBindingsHandle r)
     }
 }
 
+void HgiMetalRayTracingCmds::InsertMemoryBarrier(HgiMemoryBarrier barrier)
+{
+    if (TF_VERIFY(barrier == HgiMemoryBarrierAll)) {
+        _CreateEncoder();
+        [_encoder memoryBarrierWithScope:MTLBarrierScopeBuffers|MTLBarrierScopeTextures];
+    }
+}
+
 void HgiMetalRayTracingCmds::TraceRays(uint32_t dimX, uint32_t dimY, uint32_t dimZ)
 {
     if (dimX == 0 || dimY == 0 || dimZ == 0) {
         return;
     }
 
-    uint32_t maxTotalThreads =
-        (uint32_t)[_pipelineState->GetMetalPipelineState() maxTotalThreadsPerThreadgroup];
-    uint32_t exeWidth =
-        (uint32_t)[_pipelineState->GetMetalPipelineState() threadExecutionWidth];
-
-    uint32_t thread_width, thread_height, thread_depth;
-    thread_width = MIN(maxTotalThreads, exeWidth);
-    if (dimY == 1 && dimZ == 1) {
-        thread_height = 1;
-        thread_depth = 1;
-    }
-    else if(dimZ == 1) {
-        thread_width = exeWidth;
-        thread_height = maxTotalThreads / thread_width;
-        thread_depth = 1;
-    }
-    else {
-        uint32_t dim = (uint32_t)powf((float)(maxTotalThreads / exeWidth), 1.f / 3.f);
-        thread_width = dim;
-        thread_height = dim;
-        thread_depth = dim;
-    }
-
-    if (_argumentBuffer.storageMode != MTLStorageModeShared &&
-        [_argumentBuffer respondsToSelector:@selector(didModifyRange:)]) {
-        NSRange range = NSMakeRange(0, _argumentBuffer.length);
-
-        ARCH_PRAGMA_PUSH
-        ARCH_PRAGMA_INSTANCE_METHOD_NOT_FOUND
-        [_argumentBuffer didModifyRange:range];
-        ARCH_PRAGMA_POP
-    }
-    
-    const HgiMetalRayTracingShaderBindingTable& table = _pipelineState->GetShaderBindingTable();
-    //[_encoder setIntersectionFunctionTable:table.intersectionShaderBindingTable atBufferIndex:5];
-    [_encoder setVisibleFunctionTable:table.hitShaderBindingTable atBufferIndex:6];
-    [_encoder setVisibleFunctionTable:table.missShaderBindingTable atBufferIndex:7];
-
-    [_encoder dispatchThreads:MTLSizeMake(dimX, dimY, dimZ)
-        threadsPerThreadgroup:MTLSizeMake(MIN(thread_width, dimX),
-                                          MIN(thread_height, dimY),
-                                          MIN(thread_depth, dimZ))];
+    HgiMetalResourceBindings::FlushArgumentBuffer(_argumentBuffer);
+    _pipelineState->DispatchRays(_encoder, dimX, dimY, dimZ);
 
     _hasWork = true;
     _argumentBuffer = nil;

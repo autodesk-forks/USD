@@ -376,6 +376,28 @@ public:
     HGI_API
     virtual void EndFrame() = 0;
 
+    /// When enabled, command buffers submitted by this Hgi execute one after
+    /// the other in submission order instead of potentially overlapping.
+    /// The default implementation does nothing, as backends that do not
+    /// overlap submissions need no extra ordering.
+    /// Thread safety: Not thread safe. Should be called on the main thread.
+    HGI_API
+    virtual void SetSerializeCommandBuffers(bool serialize) {}
+
+    /// Submits any pending work and blocks until all submitted command
+    /// buffers have completed on the GPU. The default implementation does
+    /// nothing.
+    /// Thread safety: Not thread safe. Should be called on the main thread.
+    HGI_API
+    virtual void WaitForIdle() {}
+
+    /// Returns the GPU execution time, in milliseconds, accumulated over all
+    /// completed command buffers since this Hgi was created. Returns -1 if the
+    /// backend does not provide GPU timing (the default).
+    /// Thread safety: Safe to call from any thread.
+    HGI_API
+    virtual double GetAccumulatedGpuTimeMs() { return -1.0; }
+
     /// Perform any necessary garbage collection, if applicable. This can be
     /// used to flush pending deletes immediately after unloading assets, for
     /// example. Note that as some clients may not call this, Hgi

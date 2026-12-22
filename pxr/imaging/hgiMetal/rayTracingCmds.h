@@ -63,6 +63,9 @@ public:
     HGIMETAL_API
         void TraceRays(uint32_t width, uint32_t height, uint32_t depth) override;
 
+    HGIMETAL_API
+    void InsertMemoryBarrier(HgiMemoryBarrier barrier) override;
+
 protected:
     friend class HgiMetal;
 

@@ -169,8 +169,11 @@ HgiMetalResourceBindings::BindResources(
         if (bufDesc.writable) {
             usageFlags |= MTLResourceUsageWrite;
         }
-        MTLRenderStages stageFlags;
-        if (bufDesc.stageUsage & HgiShaderStageVertex) {
+        MTLRenderStages stageFlags = 0;
+        // Post-tessellation stages run as Metal vertex functions.
+        if (bufDesc.stageUsage & (HgiShaderStageVertex |
+                                  HgiShaderStagePostTessellationControl |
+                                  HgiShaderStagePostTessellationVertex)) {
             stageFlags |= MTLRenderStageVertex;
         }
         if (bufDesc.stageUsage & HgiShaderStageFragment) {
@@ -376,7 +379,32 @@ HgiMetalResourceBindings::BindResources(
             nestedRef(hgiAccelStruct->GetBuildableAccelerationStructure(), 0);
         }
     }
+
+    for (HgiTextureHandle const& texHandle : _descriptor.indirectTextures) {
+        HgiMetalTexture* metalTexture =
+            dynamic_cast<HgiMetalTexture*>(texHandle.Get());
+        if (metalTexture && metalTexture->GetTextureId()) {
+            [computeEncoder useResource:metalTexture->GetTextureId()
+                                  usage:MTLResourceUsageRead];
+        }
+    }
   }
+
+void HgiMetalResourceBindings::FlushArgumentBuffer(
+    id<MTLBuffer> argumentBuffer)
+{
+#if defined(ARCH_OS_OSX)
+    if (argumentBuffer &&
+        argumentBuffer.storageMode != MTLStorageModeShared &&
+        [argumentBuffer respondsToSelector:@selector(didModifyRange:)]) {
+        NSRange range = NSMakeRange(0, argumentBuffer.length);
+        ARCH_PRAGMA_PUSH
+        ARCH_PRAGMA_INSTANCE_METHOD_NOT_FOUND
+        [argumentBuffer didModifyRange:range];
+        ARCH_PRAGMA_POP
+    }
+#endif
+}
 
 void HgiMetalResourceBindings::SetConstantValues(
     id<MTLBuffer> argumentBuffer,

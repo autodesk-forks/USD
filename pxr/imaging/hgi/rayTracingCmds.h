@@ -21,15 +21,15 @@
 // KIND, either express or implied. See the Apache License for the specific
 // language governing permissions and limitations under the Apache License.
 //
-#ifndef PXR_IMAGING_RAY_TRACING_CMDS_H
-#define PXR_IMAGING_RAY_TRACING_CMDS_H
+#ifndef PXR_IMAGING_HGI_RAY_TRACING_CMDS_H
+#define PXR_IMAGING_HGI_RAY_TRACING_CMDS_H
 
 #include "pxr/pxr.h"
 #include "pxr/imaging/hgi/api.h"
+#include "pxr/imaging/hgi/cmds.h"
 #include "pxr/imaging/hgi/rayTracingPipeline.h"
 #include "pxr/imaging/hgi/accelerationStructure.h"
 #include "pxr/imaging/hgi/resourceBindings.h"
-#include "pxr/imaging/hgi/computeCmds.h"
 #include <memory>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -72,6 +72,12 @@ public:
     /// dimension.
     HGI_API
     virtual void TraceRays(uint32_t width, uint32_t height, uint32_t depth ) = 0;
+
+    /// Inserts a barrier so that data written to memory by commands before
+    /// the barrier is available to commands after the barrier. Consecutive
+    /// TraceRays launches are otherwise unordered with respect to each other.
+    HGI_API
+    virtual void InsertMemoryBarrier(HgiMemoryBarrier barrier) = 0;
 protected:
     HGI_API
     HgiRayTracingCmds();

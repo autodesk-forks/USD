@@ -12,6 +12,7 @@
 #include "pxr/imaging/hgi/tokens.h"
 #include "pxr/base/tf/getenv.h"
 
+#include <cctype>
 #include <sstream>
 #include <unordered_map>
 
@@ -1519,38 +1520,48 @@ HgiMetalShaderGenerator::HgiMetalShaderGenerator(
 
 HgiMetalShaderGenerator::~HgiMetalShaderGenerator() = default;
 
-// TODO: This will be removed when HGI RT refactor is done
+// Clients that set MTL_TRANSLATE_GLSL supply source that must not go through
+// the GLSLFX generator. Ray-gen is complete MSL (inline intersector). Other
+// stages are linked as [[visible]] functions: known names keep their historic
+// stubs, and any other identifier becomes a trivial visible function so the
+// pipeline can link.
 void HgiMetalShaderGenerator::_ReplaceSourceCode(std::ostream &ss) {
-    if(_descriptor.debugName.compare("BackgroundMissShader") == 0) {
-        ss <<
-            "[[visible]] int BackgroundMissShader()\n"
-            "{\n"
-            "    return 1;\n"
-            "}\n";
+    if (_GetShaderStage() == HgiShaderStageRayGen) {
+        ss << _GetShaderCode();
+        return;
     }
-    else if(_descriptor.debugName.compare("RadianceMissShader") == 0) {
-        ss <<
-            "[[visible]] int RadianceMissShader()\n"
-            "{\n"
-            "    return 2;\n"
-            "}\n";
+
+    const std::string& name = _descriptor.debugName;
+    auto emitStub = [&](const char* fn, int value) {
+        ss << "[[visible]] int " << fn << "()\n{\n    return " << value << ";\n}\n";
+    };
+
+    if (name == "BackgroundMissShader") {
+        emitStub("BackgroundMissShader", 1);
     }
-    else if(_descriptor.debugName.compare("ShadowMissShader") == 0) {
-        ss <<
-            "[[visible]] int ShadowMissShader()\n"
-            "{\n"
-            "    return 3;\n"
-            "}\n";
+    else if (name == "RadianceMissShader") {
+        emitStub("RadianceMissShader", 2);
     }
-    else if(_descriptor.debugName.compare("ClosestHitShader") == 0) {
-        ss <<
-            "[[visible]] int ClosestHitShader()\n"
-            "{\n"
-            "    return 4;\n"
-            "}\n";
+    else if (name == "ShadowMissShader") {
+        emitStub("ShadowMissShader", 3);
+    }
+    else if (name == "ClosestHitShader") {
+        emitStub("ClosestHitShader", 4);
     }
     else {
-        ss << "Error: Unrecognized shader";
+        bool ident = !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0]));
+        for (char c : name) {
+            if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_') {
+                ident = false;
+                break;
+            }
+        }
+        if (ident) {
+            emitStub(name.c_str(), 0);
+        }
+        else {
+            ss << "Error: Unrecognized shader";
+        }
     }
 }
 

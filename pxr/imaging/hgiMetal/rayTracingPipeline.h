@@ -85,6 +85,13 @@ public:
          return _shaderBindingTable;
      }
 
+    HGIMETAL_API
+    void SetMaterialShaderBindingTable(id<MTLVisibleFunctionTable> table);
+
+    HGIMETAL_API
+    void DispatchRays(id<MTLComputeCommandEncoder> encoder,
+                      uint32_t dimX, uint32_t dimY, uint32_t dimZ);
+
     /// Returns the (writable) inflight bits of when this object was trashed.
     HGIMETAL_API
         uint64_t& GetInflightBits();
@@ -107,6 +114,7 @@ private:
     uint64_t _inflightBits;
     id<MTLComputePipelineState> _pipelineState;
     HgiMetalRayTracingShaderBindingTable _shaderBindingTable;
+    id<MTLVisibleFunctionTable> _materialShaderBindingTable;
 
     HgiMetal* _hgi;
 };

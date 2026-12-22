@@ -169,6 +169,13 @@ public:
     HGI_API
     virtual uint64_t GetRawResource() const = 0;
 
+    /// Returns the GPU-visible identifier of this texture, for use in shaders
+    /// that address textures indirectly (e.g. bindless access).
+    /// In Metal this returns the MTLResourceID of the texture as uint64_t.
+    /// Returns 0 if the backend does not support it (the default).
+    HGI_API
+    virtual uint64_t GetGPUResourceID() const { return 0; }
+
     /// This function initiates a layout change process on this texture 
     /// resource. This feature is at the moment required explicitly by explicit 
     /// APIs like Vulkan. Returns the previous layout to make it easier to
